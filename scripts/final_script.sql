@@ -1,13 +1,3 @@
-PRAGMA foreign_keys = ON;
-
-DROP TABLE IF EXISTS sales;
-DROP TABLE IF EXISTS food_subcategories;
-DROP TABLE IF EXISTS food_categories;
-DROP TABLE IF EXISTS cities;
-DROP TABLE IF EXISTS countries;
-DROP TABLE IF EXISTS continents;
-DROP TABLE IF EXISTS sales_not_normalized;
-
 CREATE TABLE sales_not_normalized (
     food_category VARCHAR(100),
     food_subcategory VARCHAR(100),
@@ -37,19 +27,17 @@ CREATE TABLE continents (
 );
 
 CREATE TABLE countries (
-    country_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    country_name VARCHAR(50) NOT NULL UNIQUE,
-    country_code CHAR(10) NOT NULL UNIQUE,
+    country_code CHAR PRIMARY KEY NOT NULL,
+    country_name VARCHAR NOT NULL,
     continent_id INTEGER NOT NULL,
     FOREIGN KEY (continent_id) REFERENCES continents(continent_id)
 );
 
 CREATE TABLE cities (
     city_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    city_name VARCHAR(50) NOT NULL,
-    country_id INTEGER NOT NULL,
-    FOREIGN KEY (country_id) REFERENCES countries(country_id),
-    UNIQUE (city_name, country_id)
+    city_name VARCHAR NOT NULL,
+    country_code CHAR NOT NULL,
+    FOREIGN KEY (country_code) REFERENCES countries(country_code)
 );
 
 CREATE TABLE food_categories (
@@ -68,11 +56,23 @@ CREATE TABLE food_subcategories (
 CREATE TABLE sales (
     sale_id INTEGER PRIMARY KEY AUTOINCREMENT,
     sale_date DATE NOT NULL,
-    food_subcategory_id INTEGER NOT NULL,
+    unit_sales BIGINT NOT NULL
+);
+
+CREATE TABLE sales_cities (
+    sale_id INTEGER NOT NULL,
     city_id INTEGER NOT NULL,
-    unit_sales BIGINT NOT NULL,
-    FOREIGN KEY (food_subcategory_id) REFERENCES food_subcategories(food_subcategory_id),
+    PRIMARY KEY (sale_id, city_id),
+    FOREIGN KEY (sale_id) REFERENCES sales(sale_id),
     FOREIGN KEY (city_id) REFERENCES cities(city_id)
+);
+
+CREATE TABLE sales_food_subcategories (
+    sale_id INTEGER NOT NULL,
+    food_subcategory_id INTEGER NOT NULL,
+    PRIMARY KEY (sale_id, food_subcategory_id),
+    FOREIGN KEY (sale_id) REFERENCES sales(sale_id),
+    FOREIGN KEY (food_subcategory_id) REFERENCES food_subcategories(food_subcategory_id)
 );
 
 INSERT INTO continents (continent_name)
@@ -91,12 +91,11 @@ SELECT DISTINCT
 FROM sales_not_normalized s
 JOIN continents c ON s.continent = c.continent_name;
 
-INSERT INTO cities (city_name, country_id)
+INSERT INTO cities (city_name, country_code)
 SELECT DISTINCT
     s.city,
-    c.country_id
-FROM sales_not_normalized s
-JOIN countries c ON s.country = c.country_name;
+    s.country_code
+FROM sales_not_normalized s;
 
 INSERT INTO food_subcategories (food_subcategory_name, food_category_id)
 SELECT DISTINCT
@@ -105,24 +104,29 @@ SELECT DISTINCT
 FROM sales_not_normalized s
 JOIN food_categories fc ON s.food_category = fc.food_category_name;
 
-INSERT INTO sales (sale_date, food_subcategory_id, city_id, unit_sales)
-SELECT
-    s.date,
-    fs.food_subcategory_id,
-    ci.city_id,
-    s.unit_sales
-FROM sales_not_normalized s
-JOIN food_categories fc ON s.food_category = fc.food_category_name
-JOIN food_subcategories fs 
-    ON s.food_subcategory = fs.food_subcategory_name
-    AND fs.food_category_id = fc.food_category_id
-JOIN countries co ON s.country = co.country_name
-JOIN cities ci 
-    ON s.city = ci.city_name
-    AND ci.country_id = co.country_id;
+INSERT INTO sales (sale_id, sale_date, unit_sales)
+SELECT rowid, date, unit_sales
+FROM sales_not_normalized;
+
+INSERT INTO sales_cities (sale_id, city_id)
+SELECT sn.rowid, c.city_id
+FROM sales_not_normalized sn
+JOIN cities c
+ON sn.city = c.city_name
+AND sn.country_code = c.country_code;
+
+INSERT INTO sales_food_subcategories (sale_id, food_subcategory_id)
+SELECT sn.rowid, fs.food_subcategory_id
+FROM sales_not_normalized sn
+JOIN food_categories fc
+ON sn.food_category = fc.food_category_name
+JOIN food_subcategories fs
+ON sn.food_subcategory = fs.food_subcategory_name
+AND fs.food_category_id = fc.food_category_id;
 
 SELECT co.country_name
 FROM sales sa
-JOIN cities ci ON sa.city_id = ci.city_id
-JOIN countries co ON ci.country_id = co.country_id
+JOIN sales_cities sc ON sa.sale_id = sc.sale_id
+JOIN cities ci ON sc.city_id = ci.city_id
+JOIN countries co ON ci.country_code = co.country_code
 WHERE sa.sale_id = 3;
